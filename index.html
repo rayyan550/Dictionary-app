@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Mobile Dictionary App</title>
+  <meta name="theme-color" content="#6200ee" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" href="app-icon.png" />
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background: #f1f1f1;
+      color: #333;
+      min-height: 100vh;
+      min-height: 100dvh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+
+    .app-container {
+      background: #fff;
+      width: 90%;
+      max-width: 450px;
+      margin: 30px auto;
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+    }
+
+    .app-header { background: #6200ee; color: #fff; text-align: center; padding: 20px; }
+
+    .search-bar {
+      display: flex;
+      gap: 10px;
+      padding: 10px;
+      background: #f9f9f9;
+      border-bottom: 1px solid #ddd;
+    }
+    .search-bar input {
+      flex: 1;
+      min-width: 0;
+      padding: 10px;
+      font-size: 1rem;
+      border: 1px solid #ccc;
+      border-radius: 8px;
+    }
+    .search-bar button {
+      min-height: 44px;
+      padding: 10px 16px;
+      font-size: 1rem;
+      background: #6200ee;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    .search-bar button:hover { background: #4e00bb; }
+
+    .results { padding: 20px; min-height: 200px; overflow-wrap: anywhere; }
+
+    .word { font-size: 1.8rem; font-weight: 600; margin-bottom: 5px; }
+    .phonetic { font-size: 1.2rem; color: #666; margin-bottom: 20px; }
+    .part-of-speech { margin-top: 20px; font-weight: 600; text-transform: capitalize; color: #444; }
+    .meaning-title { margin: 5px 0 10px; font-weight: 600; }
+    .definition, .example { margin-left: 20px; margin-bottom: 8px; }
+    .example { font-style: italic; color: #666; }
+    .synonyms-title { margin-top: 20px; font-weight: 600; }
+    .synonyms { margin: 5px 0 15px; color: #6200ee; }
+    .error { text-align: center; color: #c00; font-weight: 600; margin-top: 20px; }
+
+    /* Tablets and larger: wider, taller card with roomier text */
+    @media (min-width: 481px) {
+      .app-container {
+        max-width: 900px;
+        min-height: calc(100vh - 60px);
+        min-height: calc(100dvh - 60px);
+        display: flex;
+        flex-direction: column;
+      }
+      .app-header { padding: 26px; }
+      .search-bar { padding: 16px 24px; }
+      .search-bar input,
+      .search-bar button { font-size: 1.125rem; min-height: 48px; }
+      .results { flex: 1; padding: 28px 32px; font-size: 1.125rem; line-height: 1.5; }
+      .part-of-speech, .meaning-title, .synonyms-title { font-size: 1.125rem; }
+    }
+
+    /* Phones: use the full screen */
+    @media (max-width: 480px) {
+      body { align-items: stretch; background: #fff; }
+      .app-container { width: 100%; margin: 0; border-radius: 0; box-shadow: none; }
+      .results { padding: 16px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-container">
+    <header class="app-header">
+      <h1>Dictionary</h1>
+    </header>
+
+    <form class="search-bar" id="search-form">
+      <input
+        type="search"
+        id="search-input"
+        placeholder="Search for a word..."
+        aria-label="Word to search"
+        enterkeyhint="search"
+        autocapitalize="none"
+      />
+      <button type="submit">Search</button>
+    </form>
+
+    <div class="results" id="result" aria-live="polite"></div>
+  </div>
+
+  <script>
+    const searchForm = document.getElementById("search-form");
+    const searchInput = document.getElementById("search-input");
+    const result = document.getElementById("result");
+    let latestRequest = 0;
+
+    searchForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const word = searchInput.value.trim();
+      if (!word) return;
+      searchInput.blur(); // closes the phone keyboard
+      fetchDefinition(word);
+    });
+
+    // Stops typed or fetched text from being run as HTML
+    function escapeHtml(text) {
+      const div = document.createElement("div");
+      div.textContent = text;
+      return div.innerHTML;
+    }
+
+    function showError(message) {
+      result.innerHTML = `<p class="error">${escapeHtml(message)}</p>`;
+    }
+
+    async function fetchDefinition(word) {
+      const requestId = ++latestRequest;
+      result.innerHTML = '<p style="text-align:center"><img src="app-icon.png" width="72" height="72" style="border-radius:16px" alt="Loading" /></p>';
+
+      try {
+        const res = await fetch(
+          `https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(word)}`
+        );
+        if (requestId !== latestRequest) return; // a newer search replaced this one
+
+        if (res.status === 404) {
+          showError(`No definitions found for "${word}".`);
+          return;
+        }
+        if (!res.ok) throw new Error(res.status);
+
+        const data = await res.json();
+        if (requestId !== latestRequest) return;
+        displayData(data[0]);
+      } catch {
+        if (requestId === latestRequest) {
+          showError("An error occurred. Please check your connection and try again.");
+        }
+      }
+    }
+
+    function displayData(data) {
+      const phonetic =
+        data.phonetic || data.phonetics?.find((p) => p.text)?.text || "";
+
+      let html = `
+        <div class="word">${escapeHtml(data.word || "")}</div>
+        <div class="phonetic">${escapeHtml(phonetic)}</div>
+      `;
+
+      const synonyms = new Set();
+
+      data.meanings.forEach((meaning) => {
+        html += `<div class="part-of-speech">${escapeHtml(meaning.partOfSpeech)}</div>`;
+        html += `<div class="meaning-title">Meaning</div>`;
+
+        meaning.definitions.forEach((def) => {
+          html += `<div class="definition">• ${escapeHtml(def.definition)}</div>`;
+          if (def.example) {
+            html += `<div class="example">Example: ${escapeHtml(def.example)}</div>`;
+          }
+        });
+
+        (meaning.synonyms || []).forEach((syn) => synonyms.add(syn));
+      });
+
+      if (synonyms.size) {
+        html += `<div class="synonyms-title">Synonyms</div>`;
+        html += `<div class="synonyms">${escapeHtml([...synonyms].join(", "))}</div>`;
+      }
+
+      result.innerHTML = html;
+    }
+
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("service-worker.js").catch(console.error);
+      });
+    }
+  </script>
+</body>
+</html>
